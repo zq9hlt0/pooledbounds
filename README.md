@@ -224,8 +224,10 @@ values of their underlying observations can differ.
 
 Repeat `--change-objective` to require all goals. Exit 0 means every compatible
 pair of populations meets every goal. Exit 1 means no compatible pair meets all
-goals. Exit 3 means both passing and failing pairs are possible. Equality with
-the lower bound satisfies a goal; equality with only the upper bound does not.
+goals. Exit 3 means both passing and failing pairs are possible. An objective
+is satisfied when the lower bound meets or exceeds the requested minimum. If
+only the upper bound equals the minimum, some compatible pairs meet the goal
+and others do not, so the objective is indeterminate.
 Exit 2 means invalid input or a report delivery failure. The versioned JSON
 includes the two independent totals, exact count extrema for each side, exact
 rational change bounds, and per-objective verdicts. It does not emit raw-population
