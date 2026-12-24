@@ -4,6 +4,7 @@ import json
 import inspect
 import os
 import sys
+from .changes import compare_threshold_changes
 from .core import InvalidHistogram, analyze
 from .objectives import evaluate_objectives
 
@@ -18,6 +19,28 @@ def _object(pairs):
         result[key] = value
     return result
 
+
+def _read_document(path, budget):
+    if path == '-':
+        if sys.stdin is None:
+            raise InvalidHistogram('standard input is unavailable')
+        raw = sys.stdin.buffer.read(budget + 1)
+    else:
+        with open(path, 'rb') as stream:
+            raw = stream.read(budget + 1)
+    if len(raw) > budget:
+        raise InvalidHistogram('input byte limit exceeded')
+    return json.loads(raw.decode('utf-8'), object_pairs_hook=_object), len(raw)
+
+
+def _pairs(values, option, field, label):
+    result = []
+    for value in values:
+        if value.count('=') != 1:
+            raise InvalidHistogram(f'{option} must be THRESHOLD={label}')
+        threshold, target = value.split('=')
+        result.append({'threshold': threshold, field: target})
+    return result
 
 
 class _PlainFormatter(argparse.HelpFormatter):
@@ -39,37 +62,42 @@ def _execute(argv=None):
     parser.add_argument('--quantile', action='append', help='decimal in (0,1]; repeatable')
     parser.add_argument('--threshold', action='append', default=[], help='finite decimal; repeatable')
     parser.add_argument('--objective', action='append', help='THRESHOLD=MINIMUM_FRACTION; repeatable; exclusive with query options')
+    parser.add_argument('--baseline', help='before snapshot for change objectives; input is the after snapshot')
+    parser.add_argument('--change-objective', action='append',
+                        help='THRESHOLD=MINIMUM_DELTA; repeatable; requires --baseline')
     args = parser.parse_args(argv)
     try:
-        if args.input == '-':
-            if sys.stdin is None:
-                raise InvalidHistogram('standard input is unavailable')
-            raw = sys.stdin.buffer.read(MAX_INPUT_BYTES + 1)
-        else:
-            with open(args.input, 'rb') as stream:
-                raw = stream.read(MAX_INPUT_BYTES + 1)
-        if len(raw) > MAX_INPUT_BYTES:
-            raise InvalidHistogram('input byte limit exceeded')
-        document = json.loads(raw.decode('utf-8'), object_pairs_hook=_object)
-        if args.objective is not None:
+        codes = {'SATISFIED': 0, 'VIOLATED': 1, 'INDETERMINATE': 3}
+        if args.baseline is not None or args.change_objective is not None:
+            if args.baseline is None or args.change_objective is None:
+                raise InvalidHistogram('changes require both --baseline and --change-objective')
+            if args.quantile is not None or args.threshold or args.objective is not None:
+                raise InvalidHistogram('change objectives cannot be combined with single-snapshot options')
+            if args.baseline == args.input == '-':
+                raise InvalidHistogram('at most one snapshot can use standard input')
+            objectives = _pairs(args.change_objective, 'change objective', 'minimum_delta', 'MINIMUM_DELTA')
+            before, used = _read_document(args.baseline, MAX_INPUT_BYTES)
+            after, _ = _read_document(args.input, MAX_INPUT_BYTES - used)
+            result = compare_threshold_changes(before, after, objectives)
+            code = codes[result['change_status']]
+        elif args.objective is not None:
             if args.quantile is not None or args.threshold:
                 raise InvalidHistogram('objectives cannot be combined with quantile or threshold options')
-            objectives = []
-            for value in args.objective:
-                if value.count('=') != 1:
-                    raise InvalidHistogram('objective must be THRESHOLD=MINIMUM_FRACTION')
-                threshold, fraction = value.split('=')
-                objectives.append({'threshold': threshold, 'minimum_fraction': fraction})
+            document, _ = _read_document(args.input, MAX_INPUT_BYTES)
+            objectives = _pairs(args.objective, 'objective', 'minimum_fraction', 'MINIMUM_FRACTION')
             result = evaluate_objectives(document, objectives)
-            code = {'SATISFIED': 0, 'VIOLATED': 1, 'INDETERMINATE': 3}[result['objective_status']]
+            code = codes[result['objective_status']]
         else:
+            document, _ = _read_document(args.input, MAX_INPUT_BYTES)
             result = analyze(document, quantiles=args.quantile if args.quantile is not None else
                              ['0.5', '0.95', '0.99'], thresholds=args.threshold)
             code = 0
     except (InvalidHistogram, ValueError, OSError, UnicodeError, RecursionError) as exc:
         result, code = {'schema': 1, 'status': 'INVALID', 'error': str(exc)}, 2
     try:
-        sys.stdout.write(json.dumps(result, sort_keys=True) + '\n')
+        output = json.dumps(result, sort_keys=True) + '\n'
+        if sys.stdout.write(output) != len(output):
+            raise OSError('incomplete report write')
         sys.stdout.flush()
     except (OSError, ValueError, AttributeError):
         return 2, True

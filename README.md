@@ -193,6 +193,52 @@ reset handling are still outside the accepted input format. Existing monitoring
 tools are preferable for live SLOs; this mode answers what an already exported,
 unequal-bin population can prove without inventing hidden observations.
 
+## Compare the good fraction across snapshots
+
+Can a release have reduced the share of requests at or below a latency
+threshold, even when bucket boundaries and total request counts changed?
+Use the after snapshot as the positional input and name the before snapshot:
+
+```sh
+pooledbounds examples/change-after.json --baseline examples/change-before.json --change-objective 2=0
+```
+
+This asks whether the after fraction at or below 2 is no lower than the before
+fraction. The example has 9 of 10 before and 12 of 20 after, so the exact change
+is `-3/10` (minus 30 percentage points), despite the larger after good count.
+The objective is `VIOLATED`. For a permitted drop of up to 5 percentage points,
+use `--change-objective 2=-.05`. For an increase of at least 5 points, use
+`--change-objective 2=.05`. These are absolute fraction changes, not relative
+percent changes. Negative thresholds may use `--change-objective=-2=0`.
+
+For each threshold, the minimum change is `after_min_fraction - before_max_fraction`;
+the maximum change is `after_max_fraction - before_min_fraction`. Both extrema
+are attainable when observations in the two snapshots may vary independently
+within their declared buckets. The extrema are attained by putting after
+observations as high as possible and before observations sufficiently close to
+their lower bounds, or vice versa. For any finite set of thresholds, placements
+can be chosen to achieve all the minima together, and likewise all the maxima.
+No interpolation, matching histogram IDs, shared bins or equal sample counts
+are required. Identical histograms need not prove zero change when the within-bin
+values of their underlying observations can differ.
+
+Repeat `--change-objective` to require all goals. Exit 0 means every compatible
+pair of populations meets every goal. Exit 1 means no compatible pair meets all
+goals. Exit 3 means both passing and failing pairs are possible. Equality with
+the lower bound satisfies a goal; equality with only the upper bound does not.
+Exit 2 means invalid input or a report delivery failure. The versioned JSON
+includes the two independent totals, exact count extrema for each side, exact
+rational change bounds, and per-objective verdicts. It does not emit raw-population
+witnesses. The existing single-snapshot modes and valid outputs are unchanged.
+
+Each file follows the input contract above, and both windows must use the same
+units. Do not use overlapping windows, repeated cumulative counters or paired
+samples if their dependence is material to the question; this is a deterministic
+bound under independent admissible values, not a significance or confidence
+statement. At most one file can be read from stdin. The combined CLI input cap
+is 8 MiB; API work limits apply to the two snapshots together. The Python API is
+`compare_threshold_changes(before, after, [{"threshold": "2", "minimum_delta": "0"}])`.
+
 ## Admission limits
 
 Defaults: 1,000 histograms, 100,000 total buckets including empty ones,
