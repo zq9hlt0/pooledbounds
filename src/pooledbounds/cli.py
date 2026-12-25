@@ -6,6 +6,7 @@ import os
 import sys
 from .changes import compare_threshold_changes
 from .core import InvalidHistogram, analyze
+from .cumulative import evaluate_cumulative_interval
 from .objectives import evaluate_objectives
 
 MAX_INPUT_BYTES = 8 * 1024 * 1024
@@ -65,10 +66,19 @@ def _execute(argv=None):
     parser.add_argument('--baseline', help='before snapshot for change objectives; input is the after snapshot')
     parser.add_argument('--change-objective', action='append',
                         help='THRESHOLD=MINIMUM_DELTA; repeatable; requires --baseline')
+    parser.add_argument('--interval-from-snapshots', action='store_true',
+                        help='bound a declared no-reset cumulative pair; requires --threshold')
     args = parser.parse_args(argv)
     try:
         codes = {'SATISFIED': 0, 'VIOLATED': 1, 'INDETERMINATE': 3}
-        if args.baseline is not None or args.change_objective is not None:
+        if args.interval_from_snapshots:
+            if (args.baseline is not None or args.change_objective is not None or
+                    args.objective is not None or args.quantile is not None):
+                raise InvalidHistogram('cumulative interval cannot be combined with other modes or quantiles')
+            document, _ = _read_document(args.input, MAX_INPUT_BYTES)
+            result = evaluate_cumulative_interval(document, thresholds=args.threshold)
+            code = 0
+        elif args.baseline is not None or args.change_objective is not None:
             if args.baseline is None or args.change_objective is None:
                 raise InvalidHistogram('changes require both --baseline and --change-objective')
             if args.quantile is not None or args.threshold or args.objective is not None:

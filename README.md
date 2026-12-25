@@ -241,6 +241,48 @@ statement. At most one file can be read from stdin. The combined CLI input cap
 is 8 MiB; API work limits apply to the two snapshots together. The Python API is
 `compare_threshold_changes(before, after, [{"threshold": "2", "minimum_delta": "0"}])`.
 
+## Derive one interval from two cumulative snapshots
+
+```sh
+pooledbounds examples/cumulative-pair.json --interval-from-snapshots --threshold 1
+```
+
+The example subtracts `[10, 30, 5]` from `[11, 32, 5]` to give the interval
+counts `[1, 2, 0]`. Only those three new observations enter the bounds:
+from one to three can be at or below 1 ms. The command does not compare the
+45- and 48-observation cumulative populations as independent windows.
+
+Use the separate `pooledbounds-cumulative-pair-v1` JSON format shown in the
+example. It requires `same_series: true` and `no_reset: true`: the caller
+must establish that the labeled start is the earlier snapshot of exactly the
+same series and that no reset or rebucketing occurred between the two. The
+program requires equal explicit series and unit strings, the same supported
+`per-bucket-upper-inclusive` representation, and exactly equal ordered edge
+values (scientific and plain decimal spellings may be equal). It performs
+neither unit conversion nor tolerance-based edge matching. Each count is a
+nonnegative integer for just one bucket, accumulated **over time**. Do not
+provide counts cumulative **across edges**, such as raw Prometheus `le`
+buckets, or rates, weights or two independent interval histograms.
+
+A decrease in any bucket is invalid, even when the total increased. An
+increase does not prove no reset, no rebucketing, complete collection,
+correct time order or correct series attribution. An unchanged pair has no
+interval observations and is invalid under the usual empty-population rule.
+Each snapshot is subject to the bucket and count caps; the resulting interval
+is subject to the normal threshold query work cap. This mode requires one or
+more `--threshold` values and cannot be combined with quantile, objective or
+independent-window change options. Existing file modes and their reports
+are unchanged.
+
+The Python API is `evaluate_cumulative_interval(pair, thresholds=["1"])`.
+The report contains the derived `interval` as an ordinary replayable input
+and the existing threshold `bounds` computed on it. `pair_sha256` binds the
+canonical parsed start/end declaration; `bounds.input_sha256` binds only the
+derived interval. Neither authenticates provenance. Exit 0 means bounds were
+computed under the declared assumptions, and exit 2 means invalid input or
+failed report delivery. This is offline arithmetic, not reset recovery or a
+production SLO verdict.
+
 ## Admission limits
 
 Defaults: 1,000 histograms, 100,000 total buckets including empty ones,

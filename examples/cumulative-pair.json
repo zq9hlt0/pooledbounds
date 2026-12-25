@@ -1,0 +1,19 @@
+{
+  "schema": "pooledbounds-cumulative-pair-v1",
+  "same_series": true,
+  "no_reset": true,
+  "start": {
+    "series": "synthetic-latency",
+    "unit": "ms",
+    "bucket_representation": "per-bucket-upper-inclusive",
+    "edges": ["0", "2"],
+    "counts": [10, 30, 5]
+  },
+  "end": {
+    "series": "synthetic-latency",
+    "unit": "ms",
+    "bucket_representation": "per-bucket-upper-inclusive",
+    "edges": ["0", "2"],
+    "counts": [11, 32, 5]
+  }
+}
